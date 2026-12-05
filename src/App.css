@@ -182,3 +182,45 @@
     border-right-color: var(--border);
   }
 }
+
+/* ===== PRINT TABLE STYLES ONLY ===== */
+
+.print-block {
+    page-break-after: always;
+    padding: 10mm;
+}
+
+.print-block:last-child {
+    page-break-after: auto;
+}
+
+.print-block table {
+    border-collapse: collapse;
+    width: 100%;
+}
+
+.print-block th,
+.print-block td {
+    border: 1px solid #000 !important;
+    padding: 4px 6px !important;
+    font-size: 10px !important;
+}
+
+.print-block thead {
+    background-color: #e9ecef !important;
+}
+
+@media print {
+    @page {
+        size: A4 portrait;
+        margin: 5mm;
+    }
+
+    .print-block h5 {
+        font-size: 14px;
+    }
+
+    .print-block p {
+        font-size: 11px;
+    }
+}

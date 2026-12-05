@@ -21,6 +21,12 @@ const MeterReading = () => {
   const [newYear, setNewYear] = useState(new Date().getFullYear());
   const [newQNum, setNewQNum] = useState(Math.ceil((new Date().getMonth() + 1) / 3));
   const [searchTerm, setSearchTerm] = useState('');
+  const [meterReplaced, setMeterReplaced] = useState(false);
+ const [periodFromDate, setPeriodFromDate] = useState('');
+const [periodToDate, setPeriodToDate] = useState('');
+const [readingDate, setReadingDate] = useState('');
+const [lastPaymentDate, setLastPaymentDate] = useState('');
+const [instructions, setInstructions] = useState('');
 
   useEffect(() => {
     Promise.all([getBlocks(), getQuarters()]).then(([bRes, qRes]) => {
@@ -28,6 +34,221 @@ const MeterReading = () => {
       setQuarters(qRes.data);
     });
   }, []);
+
+  const handlePrintBlockWise = () => {
+    const allReadings = readings || [];
+
+    const blockAReadings = allReadings.filter(r => r.blockName === 'A');
+    const blockBReadings = allReadings.filter(r => r.blockName === 'B');
+
+    const quarterLabel = selectedQuarter
+        ? (quarters.find(q => q.id === selectedQuarter)?.label || '')
+        : '';
+
+    const rate = formData?.currentRate || 0;
+
+    // Format dates for display
+    const fmtDate = (d) => {
+        if (!d) return '-';
+        const dt = new Date(d);
+        return dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+    };
+
+    const periodLine = `Period: From ${fmtDate(periodFromDate)} to ${fmtDate(periodToDate)}`;
+    const readingLine = `Reading Date: ${fmtDate(readingDate)}`;
+    const paymentLine = `Last Date for Payment: ${fmtDate(lastPaymentDate)}`;
+    const rateLine = `Water Rate: ₹${rate.toFixed(2)} per unit`;
+
+    const renderBlockHTML = (blockLabel, blockReadings, isLastBlock) => {
+        if (!blockReadings || blockReadings.length === 0) return '';
+
+        const totalUnits = blockReadings.reduce((s, r) => s + parseFloat(r.unitsConsumed || 0), 0);
+        const totalWater = blockReadings.reduce((s, r) => s + parseFloat(r.estimatedBill || 0), 0);
+        const totalPrev = blockReadings.reduce((s, r) => s + parseFloat(r.editPreviousPending || 0), 0);
+        const totalDue = blockReadings.reduce((s, r) => s + parseFloat(r.netAmountDue || 0), 0);
+        const totalBal = blockReadings.reduce((s, r) => s + parseFloat(r.balance || 0), 0);
+
+        const rows = blockReadings.map((r, idx) => {
+            const wc = parseFloat(r.estimatedBill || 0);
+            const pp = parseFloat(r.editPreviousPending || 0);
+            const nd = parseFloat(r.netAmountDue || 0);
+            const bal = parseFloat(r.balance || 0);
+            const prevR = parseFloat(r.previousReading || 0);
+            const currR = parseFloat(r.editCurrentReading || 0);
+            const units = parseFloat(r.unitsConsumed || 0);
+
+            // Colors
+            const ppColor = pp < 0 ? 'green' : pp > 0 ? 'red' : '#000';
+            const balColor = bal > 0 ? 'red' : bal < 0 ? 'green' : '#000';
+
+            // Balance label
+            let balLabel = '';
+            if (bal > 0) balLabel = ' <small style="color:red;">(Due)</small>';
+            else if (bal < 0) balLabel = ' <small style="color:green;">(Credit)</small>';
+            else balLabel = ' <small style="color:#666;">(Settled)</small>';
+
+            const balDisplay = bal < 0 ? '(-)' + Math.abs(bal).toFixed(2) : bal.toFixed(2);
+
+            // Previous pending display
+            const ppDisplay = pp < 0 ? '(-)' + Math.abs(pp).toFixed(2) : pp.toFixed(2);
+
+            return `
+                <tr>
+                    <td style="border:1px solid #000; padding:4px 5px; text-align:center;">${idx + 1}</td>
+                    <td style="border:1px solid #000; padding:4px 5px; text-align:center; font-weight:bold;">${r.unitNumber}</td>
+                    <td style="border:1px solid #000; padding:4px 5px;">${r.ownerName || '-'}</td>
+                    <td style="border:1px solid #000; padding:4px 5px; text-align:center;">${prevR}</td>
+                    <td style="border:1px solid #000; padding:4px 5px; text-align:center;">${currR}</td>
+                    <td style="border:1px solid #000; padding:4px 5px; text-align:center;">${units.toFixed(1)}</td>
+                    <td style="border:1px solid #000; padding:4px 5px; text-align:right;">${wc.toFixed(2)}</td>
+                    <td style="border:1px solid #000; padding:4px 5px; text-align:right; color:${ppColor};">${ppDisplay}</td>
+                    <td style="border:1px solid #000; padding:4px 5px; text-align:right; font-weight:bold;">${nd.toFixed(2)}</td>
+                    <td style="border:1px solid #000; padding:4px 5px; text-align:right; color:${balColor}; font-weight:bold;">${balDisplay}${balLabel}</td>
+                </tr>`;
+        }).join('');
+
+        // Instructions only on last block
+        const instrHTML = isLastBlock && instructions
+            ? `<div style="margin-top:20px; padding:10px; border:2px solid #000; background-color:#f8f9fa;">
+                    <p style="margin:0 0 5px 0; font-size:12px; font-weight:bold;">INSTRUCTIONS:</p>
+                    <p style="margin:0; font-size:11px;">${instructions}</p>
+               </div>`
+            : '';
+
+        return `
+            <div class="print-page">
+                <!-- Society Header (appears on every page) -->
+                <div style="text-align:center; margin-bottom:8px;">
+                    <h3 style="margin:0; font-size:16px;">SILICONE VALLY CO-OP. HOUSING SERVICE SOCIETY LTD.</h3>
+                    <p style="margin:3px 0; font-size:12px;">Meter Reading &amp; Billing Report</p>
+                    <p style="margin:0; font-size:13px; font-weight:bold;">${blockLabel} &nbsp;|&nbsp; ${quarterLabel}</p>
+                </div>
+
+                <!-- Period & Dates Info Bar -->
+                <table style="width:100%; border-collapse:collapse; margin-bottom:10px; font-size:11px;">
+                    <tr>
+                        <td style="border:1px solid #000; padding:5px 8px; background-color:#f8f9fa; font-weight:bold;">${periodLine}</td>
+                        <td style="border:1px solid #000; padding:5px 8px; background-color:#f8f9fa; font-weight:bold;">${readingLine}</td>
+                    </tr>
+                    <tr>
+                        <td style="border:1px solid #000; padding:5px 8px; background-color:#f8f9fa; font-weight:bold;">${paymentLine}</td>
+                        <td style="border:1px solid #000; padding:5px 8px; background-color:#f8f9fa; font-weight:bold;">${rateLine}</td>
+                    </tr>
+                </table>
+
+                <!-- Data Table -->
+                <table style="width:100%; border-collapse:collapse; font-size:10px;">
+                    <thead>
+                        <tr style="background-color:#d9d9d9;">
+                            <th style="border:1px solid #000; padding:5px; width:4%;">Sr</th>
+                            <th style="border:1px solid #000; padding:5px; width:8%;">Unit</th>
+                            <th style="border:1px solid #000; padding:5px; width:17%;">Owner</th>
+                            <th style="border:1px solid #000; padding:5px; width:10%;">Prev Read</th>
+                            <th style="border:1px solid #000; padding:5px; width:10%;">Curr Read</th>
+                            <th style="border:1px solid #000; padding:5px; width:7%;">Units</th>
+                            <th style="border:1px solid #000; padding:5px; width:10%;">Water ₹<br><small>(${rate}/unit)</small></th>
+                            <th style="border:1px solid #000; padding:5px; width:11%;">Prev Pend ₹</th>
+                            <th style="border:1px solid #000; padding:5px; width:11%;">Net Due ₹</th>
+                            <th style="border:1px solid #000; padding:5px; width:12%;">Balance ₹</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${rows}
+                        <tr style="background-color:#e2e2e2; font-weight:bold;">
+                            <td colspan="5" style="border:1px solid #000; padding:5px; text-align:right;">
+                                Total (${blockReadings.length} units):
+                            </td>
+                            <td style="border:1px solid #000; padding:5px; text-align:center;">${totalUnits.toFixed(1)}</td>
+                            <td style="border:1px solid #000; padding:5px; text-align:right;">${totalWater.toFixed(2)}</td>
+                            <td style="border:1px solid #000; padding:5px; text-align:right;">${totalPrev.toFixed(2)}</td>
+                            <td style="border:1px solid #000; padding:5px; text-align:right;">${totalDue.toFixed(2)}</td>
+                            <td style="border:1px solid #000; padding:5px; text-align:right;">
+                                ${totalBal < 0 ? '(-)' + Math.abs(totalBal).toFixed(2) : totalBal.toFixed(2)}
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <!-- Instructions (only on last page) -->
+                ${instrHTML}
+            </div>`;
+    };
+
+    // Build content
+    let content = '';
+    if (selectedBlock) {
+        const blk = blocks.find(b => b.id.toString() === selectedBlock.toString());
+        const bName = blk ? blk.blockName : '';
+        const filtered = allReadings.filter(r => r.blockName === bName);
+        content = renderBlockHTML(`Block ${bName}`, filtered, true);
+    } else {
+        content = renderBlockHTML('Block A', blockAReadings, false);
+        if (blockBReadings.length > 0) {
+            content += `<div style="page-break-before: always;"></div>`;
+            content += renderBlockHTML('Block B', blockBReadings, true);
+        }
+    }
+
+    // Open print window
+    const printWindow = window.open('', '_blank', 'width=1000,height=700');
+    printWindow.document.write(`
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>Meter Reading & Billing Report</title>
+            <style>
+                @page {
+                    size: A4 portrait;
+                    margin: 8mm;
+                }
+                body {
+                    font-family: Arial, sans-serif;
+                    margin: 0;
+                    padding: 0;
+                    width: 100%;
+                }
+                .print-page {
+                    width: 100%;
+                    page-break-after: always;
+                    padding: 0;
+                }
+                .print-page:last-child {
+                    page-break-after: auto;
+                }
+                table {
+                    page-break-inside: auto;
+                    width: 100%;
+                }
+                tr {
+                    page-break-inside: avoid;
+                    page-break-after: auto;
+                }
+                thead {
+                    display: table-header-group;
+                }
+                h3 { margin: 0; }
+                p  { margin: 2px 0; }
+                /* ===== BLACK & WHITE PRINT ONLY ===== */
+    * {
+        color: #000 !important;
+    }
+    small {
+        color: #000 !important;
+    }
+            </style>
+        </head>
+        <body>
+            ${content}
+        </body>
+        </html>
+    `);
+    printWindow.document.close();
+    printWindow.focus();
+    setTimeout(() => {
+        printWindow.print();
+    }, 500);
+};
+
 
   const handleCreateQuarter = async () => {
     try {
@@ -302,15 +523,63 @@ const MeterReading = () => {
               </button>
             </div>
             <div className="col-md-3">
-              {formData?.billsGenerated && (
-                <button className="btn btn-outline-danger w-100" onClick={handleRegenerateBills}>
-                  <i className="bi bi-arrow-repeat me-1"></i> Regenerate Bills
-                </button>
-              )}
-            </div>
+    <div className="d-flex gap-2">
+        {formData?.billsGenerated && (
+            <button className="btn btn-outline-danger flex-fill" onClick={handleRegenerateBills}>
+                <i className="bi bi-arrow-repeat me-1"></i> Regenerate
+            </button>
+        )}
+        <button className="btn btn-outline-dark flex-fill" onClick={handlePrintBlockWise}>
+    <i className="bi bi-printer me-1"></i> Print PDF
+</button>
+    </div>
+</div>
           </div>
         </div>
       </div>
+
+      {/* ===== Date & Instruction Bar ===== */}
+{formData && (
+    <div className="card mb-3 border-info">
+        <div className="card-body py-2">
+            <div className="row g-2 align-items-end">
+                <div className="col-md-2">
+                    <label className="form-label fw-bold small">Period From</label>
+                    <input type="date" className="form-control form-control-sm"
+                        value={periodFromDate}
+                        onChange={e => setPeriodFromDate(e.target.value)} />
+                </div>
+                <div className="col-md-2">
+                    <label className="form-label fw-bold small">Period To</label>
+                    <input type="date" className="form-control form-control-sm"
+                        value={periodToDate}
+                        onChange={e => setPeriodToDate(e.target.value)} />
+                </div>
+                <div className="col-md-2">
+                    <label className="form-label fw-bold small">Reading Date</label>
+                    <input type="date" className="form-control form-control-sm"
+                        value={readingDate}
+                        onChange={e => setReadingDate(e.target.value)} />
+                </div>
+                <div className="col-md-2">
+                    <label className="form-label fw-bold small">Last Date for Payment</label>
+                    <input type="date" className="form-control form-control-sm"
+                        value={lastPaymentDate}
+                        onChange={e => setLastPaymentDate(e.target.value)} />
+                </div>
+                <div className="col-md-4">
+                    <label className="form-label fw-bold small">Instructions (Printed at end of PDF)</label>
+                    <input type="text" className="form-control form-control-sm"
+                        placeholder="e.g. Pay before due date to avoid penalty"
+                        value={instructions}
+                        onChange={e => setInstructions(e.target.value)} />
+                </div>
+            </div>
+        </div>
+    </div>
+)}
+
+      
 
       {/* Create Quarter Modal */}
       {showCreateQuarter && (
@@ -532,6 +801,10 @@ const MeterReading = () => {
           </table>
         </div>
       )}
+
+     {/* ========== PRINT PDF SECTION (Block-wise) ========== */}
+
+
     </div>
   );
 };

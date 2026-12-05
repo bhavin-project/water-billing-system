@@ -241,7 +241,7 @@ const getAmountPaid = (bill) => {
     };
 
     // Print all receipts for selected quarter
-    const handlePrintAll = async () => {
+  /*  const handlePrintAll = async () => {
         try {
             const allPayments = [];
             for (let bill of bills) {
@@ -265,7 +265,76 @@ const getAmountPaid = (bill) => {
         } catch (err) {
             console.error("Print all error", err);
         }
-    };
+    }; */
+
+    const handlePrintAll = async () => {
+    try {
+        const allPayments = [];
+
+        for (let bill of bills) {
+            let foundPayment = false;
+
+            // 1. Check if an actual payment was recorded in the database (Cash / UPI)
+            try {
+                const res = await api.get(`/payments/bill/${bill.id}`);
+                if (res.data && res.data.length > 0) {
+                    foundPayment = true;
+                    res.data.forEach(p => {
+                        allPayments.push({ ...p, bill: bill });
+                    });
+                }
+            } catch (e) {
+                // No payment in DB
+            }
+
+            // 2. If NO payment in DB, check if it was settled via ADVANCE CREDIT
+            if (!foundPayment) {
+                const totalDue = getTotalDue(bill);
+                const amountPaid = getAmountPaid(bill);
+                const balance = totalDue - amountPaid;
+
+                // If balance <= 0, the resident owes nothing (settled by advance!)
+                if (balance <= 0) {
+                    const wc = getWaterCharges(bill); // <--- YOUR EXACT WATER CHARGES (e.g. 250, 320, etc.)
+                    const pp = getPrevPending(bill);   // <--- YOUR EXACT ADVANCE CREDIT (e.g. -1500)
+
+                    // Only generate receipt if there was an actual bill charge and advance was used
+                    if (wc > 0 && pp < 0) {
+                        // The actual amount deducted from advance credit:
+                        const receiptAmount = Math.min(wc, Math.abs(pp));
+
+                        const unitNo = bill.unit ? (bill.unit.unitNumber || bill.unit.flatNumber) : (bill.unitNumber || '');
+                        const ownerName = bill.unit ? (bill.unit.ownerName || bill.unit.residentName) : (bill.residentName || '');
+                        const qYear = bill.quarter ? bill.quarter.year : (selectedQuarter ? selectedQuarter.year : '');
+                        const qNo = bill.quarter ? bill.quarter.quarterNumber : (selectedQuarter ? selectedQuarter.quarterNumber : '');
+
+                        allPayments.push({
+                            id: `adv-${bill.id}`,
+                            receiptNumber: `ADJ-${qYear}Q${qNo}-${unitNo}`,
+                            unit: bill.unit || { unitNumber: unitNo, ownerName: ownerName },
+                            amount: receiptAmount,          // <--- EXACT CURRENT WATER BILL AMOUNT (NOT 500)
+                            amountPaid: receiptAmount,
+                            paymentDate: new Date().toISOString().split('T')[0],
+                            paymentMode: 'ADVANCE ADJUSTMENT',
+                            remarks: `Deducted from advance credit`,
+                            bill: bill
+                        });
+                    }
+                }
+            }
+        }
+
+        if (allPayments.length === 0) {
+            return alert("No payments or advance adjustments found for this quarter.");
+        }
+
+        setPrintData(allPayments);
+        setTimeout(() => window.print(), 400);
+
+    } catch (err) {
+        console.error("Print all error", err);
+    }
+};
 
     const filteredBills = bills.filter(bill =>
         getUnitNumber(bill).toLowerCase().includes(searchTerm.toLowerCase())
@@ -274,7 +343,7 @@ const getAmountPaid = (bill) => {
     return (
         <div className="container-fluid mt-3">
             <div className="d-print-none">
-                <h2>Bill Generation & Payment Collection</h2>
+                <h2><i className="bi bi-receipt me-2"></i> Bill Generation & Payment Collection</h2>
 
                 {/* Quarter Selection & Actions Header */}
                 <div className="card p-3 my-3 shadow-sm">
